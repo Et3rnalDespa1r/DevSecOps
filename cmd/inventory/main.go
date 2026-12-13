@@ -64,19 +64,17 @@ func run(ctx context.Context) error {
 		return errors.New("could not initialize database pool")
 	}
 	defer pool.Close()
-	auth, err := newAuth(pool)
+	handler, err := newApplicationHandler(pool)
 	if err != nil {
 		return err
 	}
-	mux := newMux(pool.Ping)
-	auth.register(mux)
 
 	listener, err := net.Listen("tcp", cfg.address)
 	if err != nil {
 		return fmt.Errorf("could not listen on %s: %w", cfg.address, err)
 	}
 	server := &http.Server{
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,
@@ -102,6 +100,17 @@ func run(ctx context.Context) error {
 		}
 		return nil
 	}
+}
+
+func newApplicationHandler(pool *pgxpool.Pool) (http.Handler, error) {
+	auth, err := newAuth(pool)
+	if err != nil {
+		return nil, err
+	}
+	mux := newMux(pool.Ping)
+	auth.register(mux)
+	registerInventoryRoutes(mux, pool, auth.require)
+	return mux, nil
 }
 
 func newHandler(ping func(context.Context) error) http.Handler {
