@@ -100,11 +100,9 @@ directory = pathlib.Path(sys.argv[1])
 token = os.environ["SCAN_TOKEN"]
 for name in ("zap-report.json", "zap-report.html", "zap.log", "dast-coverage.json"):
     path = directory / name
-    path.write_text(path.read_text().replace(token, "[REDACTED-SESSION]"))
+    pathlib.Path("evidence", name).write_text(path.read_text().replace(token, "[REDACTED-SESSION]"))
 PY
 
-stage=copy
-cp "$work"/{zap-report.json,zap-report.html,zap.log,dast-coverage.json} evidence/
 jq -n --argjson exit "$scan_exit" --arg unauth "$unauth_status" --arg auth "$auth_status" \
   '{scanner_exit:$exit,preflight:{unauthenticated_items:$unauth,authenticated_items:$auth}}' \
   > evidence/dast-summary.json
