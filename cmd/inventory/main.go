@@ -51,7 +51,15 @@ func readConfig() (config, error) {
 	if err != nil || number < 1 || number > 65535 {
 		return config{}, errors.New("PORT must be between 1 and 65535")
 	}
-	return config{address: net.JoinHostPort("127.0.0.1", strconv.Itoa(number)), database: database}, nil
+	host := os.Getenv("LISTEN_HOST")
+	switch host {
+	case "":
+		host = "127.0.0.1"
+	case "127.0.0.1", "0.0.0.0":
+	default:
+		return config{}, errors.New("LISTEN_HOST must be 127.0.0.1 or 0.0.0.0")
+	}
+	return config{address: net.JoinHostPort(host, strconv.Itoa(number)), database: database}, nil
 }
 
 func run(ctx context.Context) error {

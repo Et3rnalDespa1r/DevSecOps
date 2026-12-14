@@ -1,0 +1,168 @@
+name: EK3 checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: [ek3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        env:
+          POSTGRES_DB: inventory_test
+          POSTGRES_USER: inventory_test
+          POSTGRES_PASSWORD: local-ci-fixture
+        ports:
+          - "5432/tcp"
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U inventory_test -d inventory_test"
+          --health-interval 3s
+          --health-timeout 2s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Record source candidate
+        run: |
+          mkdir evidence
+          {
+            git rev-parse HEAD
+            go version
+          } > evidence/candidate.txt
+      - name: Test with PostgreSQL
+        env:
+          INVENTORY_TEST_DATABASE_URL: postgres://inventory_test:local-ci-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/inventory_test?sslmode=disable
+        run: go test -mod=readonly -race -count=1 -json ./... | tee evidence/go-test.jsonl
+      - name: Verify Go modules and vet
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            go mod verify
+            go vet -mod=readonly ./...
+            echo "go vet completed"
+          } > evidence/go-vet.txt 2>&1
+      - name: Scan Go source
+        if: ${{ !cancelled() }}
+        run: |
+          go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 \
+            -no-fail -fmt=json -out=evidence/gosec.json ./...
+          jq -e 'has("Issues") and (.Stats.files > 0) and (."Golang errors" | length == 0)' evidence/gosec.json >/dev/null
+      - name: Scan candidate history for secrets
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,src=$PWD,dst=/repo,readonly" \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/repo \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --log-opts=HEAD --redact=100 --exit-code 0 --report-format json --report-path=- /repo \
+            > evidence/gitleaks.json
+          jq -e 'type == "array"' evidence/gitleaks.json >/dev/null
+      - name: Check Go dependencies for known vulnerabilities
+        if: ${{ !cancelled() }}
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -format=json ./... > evidence/govulncheck.json
+          jq -se 'length > 0 and (.[0].config | type == "object")' evidence/govulncheck.json >/dev/null
+      - name: Upload source evidence
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: go-checks-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      INVENTORY_DB_PASSWORD: local-ci-fixture
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and identify candidate
+        id: build
+        run: |
+          mkdir evidence
+          revision=$(git rev-parse HEAD)
+          test "$revision" = "$GITHUB_SHA"
+          docker compose build --build-arg "SOURCE_REVISION=$revision" app
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' inventory-ek3:local)" = "$revision"
+          {
+            printf '%s\n' "$revision"
+            docker image inspect --format 'image_id={{.Id}} platform={{.Os}}/{{.Architecture}} revision={{index .Config.Labels "org.opencontainers.image.revision"}}' inventory-ek3:local
+          } > evidence/candidate.txt
+      - name: Smoke test local service
+        run: |
+          export INVENTORY_DEMO_BOOTSTRAP=1
+          INVENTORY_DEMO_STAFF_PASSWORD=$(openssl rand -hex 24)
+          INVENTORY_DEMO_MEMBER_A_PASSWORD=$(openssl rand -hex 24)
+          INVENTORY_DEMO_MEMBER_B_PASSWORD=$(openssl rand -hex 24)
+          export INVENTORY_DEMO_STAFF_PASSWORD INVENTORY_DEMO_MEMBER_A_PASSWORD INVENTORY_DEMO_MEMBER_B_PASSWORD
+
+          login() {
+            jq -nc --arg login "$1" --arg password_env "$2" '{login: $login, password: env[$password_env]}' |
+              curl --fail --silent --show-error --max-time 5 --header 'Content-Type: application/json' \
+                --data-binary @- http://127.0.0.1:8080/login |
+              jq -er '.token | strings | select(length > 0)'
+          }
+
+          check_demo() {
+            local member_token
+            login staff INVENTORY_DEMO_STAFF_PASSWORD >/dev/null
+            login member-b INVENTORY_DEMO_MEMBER_B_PASSWORD >/dev/null
+            member_token=$(login member-a INVENTORY_DEMO_MEMBER_A_PASSWORD)
+            printf 'Authorization: Bearer %s\n' "$member_token" |
+              curl --fail --silent --show-error --max-time 5 --header @- http://127.0.0.1:8080/items |
+              jq -e 'map(.inventory_number) == ["DEMO-001", "DEMO-002", "DEMO-003"]' >/dev/null
+          }
+
+          docker compose up --no-build --wait --wait-timeout 90
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8080/healthz > evidence/smoke-health.json
+          jq -e '. == {"status":"ok"}' evidence/smoke-health.json >/dev/null
+          check_demo
+          printf '%s\n' 'Fresh database: all demo accounts can sign in and a member can read the seeded catalogue.' > evidence/smoke-demo.txt
+          docker compose up --no-build --no-deps --force-recreate --wait --wait-timeout 90 app
+          check_demo
+          printf '%s\n' 'Existing database: demo sign-in and catalogue checks pass after app recreation.' >> evidence/smoke-demo.txt
+      - name: Scan built image and generate SBOM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          docker image save --output "$RUNNER_TEMP/inventory-image.tar" inventory-ek3:local
+          docker run --rm --mount "type=bind,src=$RUNNER_TEMP/inventory-image.tar,dst=/inventory.tar,readonly" \
+            "$TRIVY_IMAGE" image --input /inventory.tar --scanners vuln --format json --exit-code 0 \
+            > evidence/image-scan.json
+          jq -e 'has("SchemaVersion") and has("Metadata")' evidence/image-scan.json >/dev/null
+          docker run --rm --network none --mount "type=bind,src=$RUNNER_TEMP/inventory-image.tar,dst=/inventory.tar,readonly" \
+            "$TRIVY_IMAGE" image --input /inventory.tar --format cyclonedx \
+            > evidence/sbom.cdx.json
+          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' evidence/sbom.cdx.json >/dev/null
+      - name: Stop disposable stack
+        if: always()
+        run: docker compose down --volumes
+      - name: Upload image evidence
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: image-checks-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
