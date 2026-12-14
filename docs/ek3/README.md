@@ -60,6 +60,6 @@ docker compose up --no-build --wait --wait-timeout 90
 | --- | --- |
 | `suprend` | T-01/T-02 → SR-01–03 → D-01 → проверка роли и области чтения → результат CI |
 | `Et3rnalDespa1r` | T-04/T-05 → SR-05/06 → D-02 → выдача и возврат в транзакции → проверка PostgreSQL |
-| `obladaetplayersclub` | T-08 → аспект SR-01/SR-04 → D-03 → нейтральный ответ `/healthz` → тест и фактический артефакт |
+| `obladaetplayersclub` | T-08 → аспект SR-01/SR-04 → D-05 → нейтральный ответ `/healthz` → тест и фактический артефакт |
 
 Регламент и состав сдачи: [EK3](https://github.com/hse-rbpo-bachelor-2026/course/blob/main/assessment/EK3.md).
