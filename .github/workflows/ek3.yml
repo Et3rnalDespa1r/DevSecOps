@@ -79,7 +79,7 @@ jobs:
       - name: Check Go dependencies for known vulnerabilities
         if: ${{ !cancelled() }}
         run: |
-          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -format=json ./... > evidence/govulncheck.json
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -format=json ./... > evidence/govulncheck.json
           jq -se 'length > 0 and (.[0].config | type == "object")' evidence/govulncheck.json >/dev/null
       - name: Upload source evidence
         if: always()
