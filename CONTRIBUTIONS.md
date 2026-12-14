@@ -2,13 +2,27 @@
 
 ## EK3
 
-| Автор PR | Изменение | Как проверено на [4f44532](docs/ek3/evidence.md) |
-| --- | --- | --- |
-| [suprend · №6](https://github.com/Et3rnalDespa1r/DevSecOps/pull/6) | [Вход, сессии и проверка прав](cmd/inventory/auth.go) | [TestAuthLoginSessionsAndPermissions](cmd/inventory/auth_test.go) прошёл. В интеграционном тесте фильтр чужого получателя не расширил доступ участника. |
-| [Et3rnalDespa1r · №7](https://github.com/Et3rnalDespa1r/DevSecOps/pull/7) | [Выдача и возврат в транзакции](cmd/inventory/inventory.go) | [TestInventoryPostgresLifecycle](cmd/inventory/inventory_test.go) прошёл. Повтор старого возврата после ремонта и новой выдачи оставил историю и карточку без изменений. |
-| [obladaetplayersclub · №8](https://github.com/Et3rnalDespa1r/DevSecOps/pull/8) | [Сборка и проверки CI](.github/workflows/ek3.yml), [проверка отказа БД](cmd/inventory/release_test.go) | TestHealthDatabaseFailureDoesNotDiscloseDetails прошёл. В архиве образа есть проверка готовности и повторного входа с прежней БД. |
+14 декабря M1 подтвердил личную проверку своей части и сообщил, что M2 и M3 также проверили свои части. Области ответственности указаны по PR. Отдельно приведены результаты [автоматического прогона на 4f44532](https://github.com/Et3rnalDespa1r/DevSecOps/actions/runs/49364656786). Имена тестов можно найти в `go-test.jsonl` из [архива с результатами тестов](https://github.com/Et3rnalDespa1r/DevSecOps/actions/runs/49364656786/artifacts/16796335979).
 
-PR показывают, кто внёс изменения в репозиторий. Результаты в таблице получены в CI. Кто лично запускал или разбирал каждую проверку, по этим данным установить нельзя.
+### M1 — доступ
+
+**Личная проверка M1** (`suprend`, [PR №6](https://github.com/Et3rnalDespa1r/DevSecOps/pull/6)) охватывала [проверку сессии и прав](cmd/inventory/auth.go#L196-L231), [ограничение выборки выдач](cmd/inventory/inventory.go#L179-L190) и [тест с двумя получателями](cmd/inventory/inventory_test.go#L383-L391). По SR-02 фильтр получателя может только сузить список доступных записей.
+
+**Результат CI.** Прошли `TestAuthLoginSessionsAndPermissions` и `TestInventoryPostgresDemoBootstrapAndScopedLists`. У каждого получателя есть своя выдача. При запросе с чужим `recipient_id` участник получает пустой список. Связь этой проверки с условием G-02 отражена в [PR №10](https://github.com/Et3rnalDespa1r/DevSecOps/pull/10).
+
+### M2 — выдача и возврат
+
+**M2** (`Et3rnalDespa1r`, [PR №7](https://github.com/Et3rnalDespa1r/DevSecOps/pull/7)) проверил свою часть по SR-05 и SR-06 — [выдачу и возврат в транзакции](cmd/inventory/inventory.go#L224-L341). [Интеграционный тест](cmd/inventory/inventory_test.go#L155-L255) проверяет конкуренцию, откат и повтор возврата.
+
+**Результат CI.** `TestInventoryPostgresLifecycle` прошёл. Из двух одновременных выдач завершилась одна. При ошибке обновления карточки возврат откатился. После ремонта и новой выдачи оба повтора старого возврата дали 409, история и карточка сохранились. В последующих коммитах `fix-ek3` добавлены [сверка сохранённых номеров](https://github.com/Et3rnalDespa1r/DevSecOps/commit/3ba7a58ac7705b57b56ed26e17d804e48b8c3470) и [переход на scratch](https://github.com/Et3rnalDespa1r/DevSecOps/commit/3e8efcedf00e5e9a33306c55489cd8ac6b48da6d).
+
+### M3 — сборка и CI
+
+**M3** (`obladaetplayersclub`, [PR №8](https://github.com/Et3rnalDespa1r/DevSecOps/pull/8)) проверил свою часть — [сборку и CI](.github/workflows/ek3.yml). В пакет вошёл [тест ответа сервиса при отказе БД](cmd/inventory/release_test.go#L38-L58) по D-05.
+
+**Результат CI.** `TestHealthDatabaseFailureDoesNotDiscloseDetails` прошёл. Обработчик вернул 503 без контрольной строки внутренней ошибки в теле и заголовках. В [архиве образа](https://github.com/Et3rnalDespa1r/DevSecOps/actions/runs/49364656786/artifacts/16795009891) файл `smoke-demo.txt` подтверждает вход и чтение каталога после пересоздания приложения. История выдач в этом сценарии не проверялась.
+
+[Как использовался ИИ](AI_USAGE.md#ek3) · [Результаты по требованиям](docs/ek3/evidence.md) · [Решение о выпуске](docs/ek3/release.md)
 
 ## EK1
 
@@ -83,4 +97,4 @@ M1–M3 выше сохраняют прежние записи проверки
 - Код и свидетельства — [обработчики](cmd/inventory/inventory.go),
   [ограничения PostgreSQL](db/schema.sql) и
   [интеграционный тест](cmd/inventory/inventory_test.go).
-- Личная проверка участника пока не зафиксирована.
+- 14 декабря M1 сообщил о [личной проверке M2](#m2--выдача-и-возврат).

@@ -56,10 +56,10 @@ docker compose up --no-build --wait --wait-timeout 90
 
 Короткий пример для показа — [повтор старого возврата](../../cmd/inventory/inventory_test.go#L229). После ремонта предмет выдан снова. Если старый запрос освободит его, каталог позволит выдать занятую вещь. Тест проверяет два ответа 409, затем сравнивает историю и состояние карточки. В выводе команды из раздела сборки должен быть `PASS: TestInventoryPostgresLifecycle`. При `SKIP` проверьте INVENTORY_TEST_DATABASE_URL. Общий статус пакета при пропуске не доказывает, что сценарий выполнялся.
 
-| Автор пакета | Маршрут демонстрации |
+| Участник и автор PR | Маршрут демонстрации |
 | --- | --- |
-| `suprend` | T-01/T-02 → SR-01–03 → D-01 → проверка роли и области чтения → результат CI |
-| `Et3rnalDespa1r` | T-04/T-05 → SR-05/06 → D-02 → выдача и возврат в транзакции → проверка PostgreSQL |
-| `obladaetplayersclub` | T-08 → аспект SR-01/SR-04 → D-05 → нейтральный ответ `/healthz` → тест и фактический артефакт |
+| M1 · [`suprend`](https://github.com/Et3rnalDespa1r/DevSecOps/pull/6) | T-01/T-02 → SR-01–03 → D-01 → проверка роли и области чтения → результат CI |
+| M2 · [`Et3rnalDespa1r`](https://github.com/Et3rnalDespa1r/DevSecOps/pull/7) | T-04/T-05 → SR-05/06 → D-02 → выдача и возврат в транзакции → проверка PostgreSQL |
+| M3 · [`obladaetplayersclub`](https://github.com/Et3rnalDespa1r/DevSecOps/pull/8) | T-08 → аспект SR-01/SR-04 → D-05 → нейтральный ответ `/healthz` → тест и фактический артефакт |
 
 Регламент и состав сдачи: [EK3](https://github.com/hse-rbpo-bachelor-2026/course/blob/main/assessment/EK3.md).
