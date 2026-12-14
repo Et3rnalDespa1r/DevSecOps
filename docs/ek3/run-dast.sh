@@ -9,10 +9,14 @@ base=${DAST_HOST_BASE:-http://127.0.0.1:8080}
 scan_base=${DAST_SCAN_BASE:-http://127.0.0.1:8080}
 scan_network=${DAST_NETWORK:-host}
 work="$RUNNER_TEMP/ek3-dast"
+stage=prepare
 mkdir -p "$work" evidence
 chmod 0777 "$work"
 on_exit() {
   local result=$?
+  if (( result != 0 )); then
+    printf '::error title=DAST stage::stage=%s exit=%s\n' "$stage" "$result"
+  fi
   if (( result != 0 )) && [[ -f "$work/zap.log" ]]; then
     SCAN_TOKEN="${token:-}" python3 - "$work/zap.log" <<'PY'
 import os
@@ -44,11 +48,13 @@ for name in ("openapi.yaml", "zap_hooks.py"):
 PY
 chmod 0644 "$work/openapi.yaml" "$work/zap_hooks.py"
 
+stage=login
 token=$(jq -nc --arg login staff --arg password "$INVENTORY_DEMO_STAFF_PASSWORD" \
   '{login:$login,password:$password}' |
   curl --fail --silent --show-error --max-time 5 -H 'Content-Type: application/json' \
     --data-binary @- "$base/login" | jq -er '.token')
 
+stage=preflight
 unauth_status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "$base/items")
 auth_status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
   -H "Authorization: Bearer $token" "$base/items")
@@ -66,6 +72,7 @@ printf 'DAST preflight: unauthenticated /items=%s, staff /items=%s\n' "$unauth_s
 } > "$work/zap.properties"
 chmod 0644 "$work/zap.properties"
 
+stage=scan
 set +e
 docker run --rm --network "$scan_network" \
   --mount "type=bind,src=$work,dst=/zap/wrk" \
@@ -77,6 +84,7 @@ docker run --rm --network "$scan_network" \
 scan_exit=$?
 set -e
 
+stage=validate
 for file in zap-report.json zap-report.html zap.log dast-coverage.json; do
   test -s "$work/$file" || { echo "Missing DAST output: $file" >&2; exit 1; }
 done
