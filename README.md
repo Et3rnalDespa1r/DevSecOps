@@ -6,6 +6,8 @@
 Кандидат EK3 включает вход, каталог, выдачу и возврат. Маршрут
 `/healthz` проверяет соединение с PostgreSQL.
 
+[Проверки 4f44532](docs/ek3/evidence.md) · [Решение о локальном выпуске](docs/ek3/release.md)
+
 - [Комплект EK3, запуск и защита](docs/ek3/README.md)
 - [Паспорт проекта и локальный запуск](PROJECT.md)
 - [Требования](SECURITY_REQUIREMENTS.md), [угрозы](THREAT_MODEL.md), [решения](SECURITY_DECISIONS.md)

@@ -1,0 +1,120 @@
+openapi: 3.0.3
+info:
+  title: Inventory EK3 test API
+  version: 1.0.0
+servers:
+  - url: http://127.0.0.1:8080
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        example: 1
+paths:
+  /healthz:
+    get:
+      responses:
+        '200': {description: Database ready}
+  /login:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login: {type: string, example: staff}
+                password: {type: string, example: invalid-dast-password}
+      responses:
+        '200': {description: Session issued}
+        '401': {description: Invalid credentials}
+  /items:
+    get:
+      security: [{session: []}]
+      responses:
+        '200': {description: Catalogue}
+        '401': {description: Not authenticated}
+    post:
+      security: [{session: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inventory_number, name, condition_description, usable]
+              properties:
+                inventory_number: {type: string, example: DAST-001}
+                name: {type: string, example: DAST item}
+                condition_description: {type: string, example: test fixture}
+                usable: {type: boolean, example: true}
+      responses:
+        '201': {description: Created}
+        '400': {description: Rejected}
+  /items/{id}:
+    patch:
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/id'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                condition_description: {type: string, example: test fixture}
+                usable: {type: boolean, example: true}
+      responses:
+        '200': {description: Updated}
+        '400': {description: Rejected}
+  /loans:
+    get:
+      security: [{session: []}]
+      responses:
+        '200': {description: Loans}
+        '401': {description: Not authenticated}
+    post:
+      security: [{session: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id, recipient_id, due_at]
+              properties:
+                item_id: {type: integer, example: 1}
+                recipient_id: {type: integer, example: 2}
+                due_at: {type: string, format: date-time, example: '2030-01-01T00:00:00Z'}
+      responses:
+        '201': {description: Issued}
+        '409': {description: Conflict}
+  /loans/{id}:
+    get:
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/id'}]
+      responses:
+        '200': {description: Loan}
+        '404': {description: Not found}
+  /loans/{id}/return:
+    post:
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/id'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [condition_description, usable]
+              properties:
+                condition_description: {type: string, example: test fixture}
+                usable: {type: boolean, example: true}
+      responses:
+        '200': {description: Returned}
+        '409': {description: Conflict}

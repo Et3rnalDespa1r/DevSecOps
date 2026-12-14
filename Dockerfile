@@ -5,7 +5,7 @@ RUN go mod download && go mod verify
 COPY cmd/inventory/ ./cmd/inventory/
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -o /bin/inventory ./cmd/inventory
 
-FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+FROM scratch
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 COPY --from=build /bin/inventory /usr/local/bin/inventory
