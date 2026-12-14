@@ -84,12 +84,13 @@ docker run --rm --network "$scan_network" \
 scan_exit=$?
 set -e
 
-stage=validate
+stage=file-checks
 for file in zap-report.json zap-report.html zap.log dast-coverage.json; do
-  test -s "$work/$file" || { echo "Missing DAST output: $file" >&2; exit 1; }
+  test -s "$work/$file" || { echo "::error title=DAST output::missing $file"; exit 1; }
 done
 
 # The session is a disposable fixture, but do not publish it in artifacts.
+stage=redaction
 SCAN_TOKEN="$token" python3 - "$work" <<'PY'
 import os
 import pathlib
@@ -102,13 +103,17 @@ for name in ("zap-report.json", "zap-report.html", "zap.log", "dast-coverage.jso
     path.write_text(path.read_text().replace(token, "[REDACTED-SESSION]"))
 PY
 
+stage=copy
 cp "$work"/{zap-report.json,zap-report.html,zap.log,dast-coverage.json} evidence/
 jq -n --argjson exit "$scan_exit" --arg unauth "$unauth_status" --arg auth "$auth_status" \
   '{scanner_exit:$exit,preflight:{unauthenticated_items:$unauth,authenticated_items:$auth}}' \
   > evidence/dast-summary.json
+stage=report-check
 jq -e 'has("site")' evidence/zap-report.json >/dev/null
+stage=coverage-check
 jq -e 'any(.[]; .method == "GET" and .path == "/items" and .status == "200")' \
   evidence/dast-coverage.json >/dev/null
+stage=scanner-exit
 case "$scan_exit" in
   0|1|2) ;;
   *) echo "ZAP failed technically with exit $scan_exit" >&2; exit 1 ;;
