@@ -9,7 +9,25 @@ base=http://127.0.0.1:8080
 work="$RUNNER_TEMP/ek3-dast"
 mkdir -p "$work" evidence
 chmod 0777 "$work"
-trap 'rm -f "$work/zap.properties"' EXIT
+on_exit() {
+  local result=$?
+  if (( result != 0 )) && [[ -f "$work/zap.log" ]]; then
+    SCAN_TOKEN="${token:-}" python3 - "$work/zap.log" <<'PY'
+import os
+import pathlib
+import sys
+
+log = pathlib.Path(sys.argv[1]).read_text()
+token = os.environ.get("SCAN_TOKEN")
+if token:
+    log = log.replace(token, "[REDACTED-SESSION]")
+pathlib.Path("evidence/zap-error.log").write_text(log)
+print(log[-4000:])
+PY
+  fi
+  rm -f "$work/zap.properties"
+}
+trap on_exit EXIT
 cp docs/ek3/openapi.yaml docs/ek3/zap_hooks.py "$work/"
 
 token=$(jq -nc --arg login staff --arg password "$INVENTORY_DEMO_STAFF_PASSWORD" \
@@ -22,6 +40,7 @@ auth_status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-
   -H "Authorization: Bearer $token" "$base/items")
 test "$unauth_status" = 401
 test "$auth_status" = 200
+printf 'DAST preflight: unauthenticated /items=%s, staff /items=%s\n' "$unauth_status" "$auth_status"
 
 {
   printf 'replacer.full_list(0).description=ek3-session\n'
