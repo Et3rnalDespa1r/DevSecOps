@@ -110,6 +110,28 @@ func TestInventoryPostgresLifecycle(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil || item.ID < 1 || !item.Available {
 		t.Fatal("new item is missing or unavailable")
 	}
+	// Recheck the two boolean payloads reported by ZAP against stored state.
+	// Both must remain distinct literal inventory numbers.
+	for _, number := range []string{"DAST-001 AND 1=1 -- ", "DAST-001 AND 1=2 -- "} {
+		body, err := json.Marshal(map[string]any{
+			"inventory_number":      number,
+			"name":                  "Scanner recheck",
+			"condition_description": "Test fixture",
+			"usable":                true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := inventoryExpect(t, handler, http.StatusCreated, "POST", "/items", staffToken, string(body))
+		var created inventoryItem
+		if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		var stored string
+		if err := pool.QueryRow(ctx, `SELECT inventory_number FROM inventory_items WHERE id = $1`, created.ID).Scan(&stored); err != nil || stored != number {
+			t.Fatalf("scanner payload was not stored literally: %q, %v", stored, err)
+		}
+	}
 	itemPath := fmt.Sprintf("/items/%d", item.ID)
 	itemIs := func(condition string, usable, available bool) {
 		t.Helper()
