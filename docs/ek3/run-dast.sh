@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run only against the disposable Compose stack on a GitHub Linux runner.
+: "${RUNNER_TEMP:?}"
+: "${INVENTORY_DEMO_STAFF_PASSWORD:?}"
+
+base=http://127.0.0.1:8080
+work="$RUNNER_TEMP/ek3-dast"
+mkdir -p "$work" evidence
+chmod 0777 "$work"
+trap 'rm -f "$work/zap.properties"' EXIT
+cp docs/ek3/openapi.yaml docs/ek3/zap_hooks.py "$work/"
+
+token=$(jq -nc --arg login staff --arg password "$INVENTORY_DEMO_STAFF_PASSWORD" \
+  '{login:$login,password:$password}' |
+  curl --fail --silent --show-error --max-time 5 -H 'Content-Type: application/json' \
+    --data-binary @- "$base/login" | jq -er '.token')
+
+unauth_status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "$base/items")
+auth_status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
+  -H "Authorization: Bearer $token" "$base/items")
+test "$unauth_status" = 401
+test "$auth_status" = 200
+
+{
+  printf 'replacer.full_list(0).description=ek3-session\n'
+  printf 'replacer.full_list(0).enabled=true\n'
+  printf 'replacer.full_list(0).matchtype=REQ_HEADER\n'
+  printf 'replacer.full_list(0).matchstr=Authorization\n'
+  printf 'replacer.full_list(0).regex=false\n'
+  printf 'replacer.full_list(0).replacement=Bearer %s\n' "$token"
+} > "$work/zap.properties"
+chmod 0644 "$work/zap.properties"
+
+set +e
+docker run --rm --network host \
+  --mount "type=bind,src=$work,dst=/zap/wrk" \
+  ghcr.io/zaproxy/zaproxy:2.17.1 \
+  zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi \
+  -z '-configfile /zap/wrk/zap.properties' \
+  --hook /zap/wrk/zap_hooks.py -J zap-report.json -r zap-report.html -T 15 \
+  > "$work/zap.log" 2>&1
+scan_exit=$?
+set -e
+
+for file in zap-report.json zap-report.html zap.log dast-coverage.json; do
+  test -s "$work/$file" || { echo "Missing DAST output: $file" >&2; exit 1; }
+done
+
+# The session is a disposable fixture, but do not publish it in artifacts.
+SCAN_TOKEN="$token" python3 - "$work" <<'PY'
+import os
+import pathlib
+import sys
+
+directory = pathlib.Path(sys.argv[1])
+token = os.environ["SCAN_TOKEN"]
+for name in ("zap-report.json", "zap-report.html", "zap.log", "dast-coverage.json"):
+    path = directory / name
+    path.write_text(path.read_text().replace(token, "[REDACTED-SESSION]"))
+PY
+
+cp "$work"/{zap-report.json,zap-report.html,zap.log,dast-coverage.json} evidence/
+jq -n --argjson exit "$scan_exit" --arg unauth "$unauth_status" --arg auth "$auth_status" \
+  '{scanner_exit:$exit,preflight:{unauthenticated_items:$unauth,authenticated_items:$auth}}' \
+  > evidence/dast-summary.json
+jq -e 'has("site")' evidence/zap-report.json >/dev/null
+jq -e 'any(.[]; .method == "GET" and .path == "/items" and .status == "200")' \
+  evidence/dast-coverage.json >/dev/null
+case "$scan_exit" in
+  0|1|2) ;;
+  *) echo "ZAP failed technically with exit $scan_exit" >&2; exit 1 ;;
+esac

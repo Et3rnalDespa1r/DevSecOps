@@ -3,7 +3,7 @@ name: EK3 checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, fix-ek3]
     tags: [ek3]
   workflow_dispatch:
 
@@ -91,7 +91,7 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       INVENTORY_DB_PASSWORD: local-ci-fixture
       TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
@@ -118,6 +118,8 @@ jobs:
           INVENTORY_DEMO_MEMBER_A_PASSWORD=$(openssl rand -hex 24)
           INVENTORY_DEMO_MEMBER_B_PASSWORD=$(openssl rand -hex 24)
           export INVENTORY_DEMO_STAFF_PASSWORD INVENTORY_DEMO_MEMBER_A_PASSWORD INVENTORY_DEMO_MEMBER_B_PASSWORD
+          printf 'INVENTORY_DEMO_STAFF_PASSWORD=%s\n' "$INVENTORY_DEMO_STAFF_PASSWORD" > "$RUNNER_TEMP/ek3-demo.env"
+          chmod 600 "$RUNNER_TEMP/ek3-demo.env"
 
           login() {
             jq -nc --arg login "$1" --arg password_env "$2" '{login: $login, password: env[$password_env]}' |
@@ -144,6 +146,11 @@ jobs:
           docker compose up --no-build --no-deps --force-recreate --wait --wait-timeout 90 app
           check_demo
           printf '%s\n' 'Existing database: demo sign-in and catalogue checks pass after app recreation.' >> evidence/smoke-demo.txt
+      - name: Scan authenticated API on disposable stack
+        run: |
+          source "$RUNNER_TEMP/ek3-demo.env"
+          export INVENTORY_DEMO_STAFF_PASSWORD
+          bash docs/ek3/run-dast.sh
       - name: Scan built image and generate SBOM
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
