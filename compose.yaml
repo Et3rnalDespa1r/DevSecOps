@@ -1,0 +1,55 @@
+name: inventory-ek3
+
+services:
+  app:
+    image: inventory-ek3:local
+    build:
+      context: .
+    environment:
+      DATABASE_URL: "host=db user=inventory dbname=inventory sslmode=disable"
+      PGPASSWORD: "${INVENTORY_DB_PASSWORD:?Set a local demo database password}"
+      LISTEN_HOST: "0.0.0.0"
+      INVENTORY_DEMO_BOOTSTRAP: "${INVENTORY_DEMO_BOOTSTRAP:-}"
+      INVENTORY_DEMO_STAFF_PASSWORD: "${INVENTORY_DEMO_STAFF_PASSWORD:-}"
+      INVENTORY_DEMO_MEMBER_A_PASSWORD: "${INVENTORY_DEMO_MEMBER_A_PASSWORD:-}"
+      INVENTORY_DEMO_MEMBER_B_PASSWORD: "${INVENTORY_DEMO_MEMBER_B_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: [frontend, database]
+
+  db:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: "${INVENTORY_DB_PASSWORD:?Set a local demo database password}"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/accounts.sql:/docker-entrypoint-initdb.d/10-accounts.sql:ro
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/20-schema.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/30-seed.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "inventory", "-d", "inventory"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+    networks: [database]
+
+networks:
+  frontend:
+  database:
+    internal: true
+
+volumes:
+  db-data:
